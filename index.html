@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>茶马古道动态路线展示图</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      font-family: 'SimSun', 'STKaiti', serif;
+      background: linear-gradient(to bottom, #f5f5dc, #d2b48c);
+    }
+
+    .container {
+      width: 90%;
+      height: 85vh;
+      margin: 30px auto;
+      background-color: #fffaf0;
+      border: 2px solid #8b4513;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+      position: relative;
+    }
+
+    .title {
+      text-align: center;
+      font-size: 26px;
+      font-weight: bold;
+      color: #8b4513;
+      padding: 16px 0 10px 0;
+      background: linear-gradient(to right, #f6e7cb, #fffaf0, #f6e7cb);
+      border-bottom: 1px solid #a0522d;
+      letter-spacing: 2px;
+      font-family: "STKaiti", "FZYaSongS-B-GB", serif;
+    }
+
+    #main {
+      width: 100%;
+      height: calc(100% - 60px);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="title">茶马古道动态路线展示图</div>
+    <div id="main"></div>
+  </div>
+
+  <script>
+    const chart = echarts.init(document.getElementById('main'));
+
+    Promise.all([
+      fetch('./中国_市.geojson').then(res => res.json()),
+      fetch('./主路线.json').then(res => res.json()),
+      fetch('./次路线.json').then(res => res.json())
+    ]).then(([chinaMap, majorRoutes, minorRoutes]) => {
+      echarts.registerMap('china_custom', chinaMap);
+
+      function createRouteSeries(routeData, options) {
+        return routeData.features.map(f => {
+          const coords = f.geometry.coordinates;
+          return {
+            type: 'lines',
+            coordinateSystem: 'geo',
+            polyline: true,
+            zlevel: options.zlevel || 2,
+            data: [{
+              coords: coords,
+              name: f.properties.route_name  // 用于点击识别
+            }],
+            lineStyle: {
+              color: options.lineColor || '#a0522d',
+              width: options.width || 2,
+              opacity: 0.5,
+              type: options.dashed ? 'dashed' : 'solid'
+            },
+            effect: {
+              show: true,
+              period: options.period || 5,
+              constantSpeed: options.speed || 30,
+              trailLength: 0.4,
+              symbol: options.symbol || 'circle',
+              symbolSize: options.symbolSize || 6,
+              color: options.effectColor || '#ffd700'
+            }
+          };
+        });
+      }
+
+      function extractEndpoints(routeData) {
+        const points = [];
+        routeData.features.forEach(f => {
+          const coords = f.geometry.coordinates;
+          const start = coords[0];
+          const end = coords[coords.length - 1];
+          points.push({
+            name: f.properties.orig_zho,
+            value: start,
+            symbol: 'pin',
+            symbolSize: 18,
+            itemStyle: {
+              color: '#8e44ad'
+            }
+          });
+          points.push({
+            name: f.properties.from_to.split('to')[1]?.trim(),
+            value: end,
+            symbol: 'circle',
+            symbolSize: 10,
+            itemStyle: {
+              color: '#27ae60'
+            }
+          });
+        });
+        return points;
+      }
+
+      const majorLineSeries = createRouteSeries(majorRoutes, {
+        lineColor: '#8B4513',
+        effectColor: '#FFD700',
+        width: 3,
+        symbol: 'arrow',
+        symbolSize: 8,
+        speed: 40,
+        period: 3,
+        zlevel: 3
+      });
+
+      const minorLineSeries = createRouteSeries(minorRoutes, {
+        lineColor: '#708090',
+        effectColor: '#87CEFA',
+        width: 1.5,
+        symbol: 'circle',
+        symbolSize: 5,
+        speed: 20,
+        period: 6,
+        zlevel: 2,
+        dashed: true
+      });
+
+      const endpointPoints = [
+        ...extractEndpoints(majorRoutes),
+        ...extractEndpoints(minorRoutes)
+      ];
+
+      const option = {
+        backgroundColor: 'transparent',
+        geo: {
+          map: 'china_custom',
+          roam: true,
+          zoom: 2.2,  // ⭐ 初始放大
+          center: [100.5, 30], // ⭐ 地图中心聚焦川藏滇藏交汇
+          itemStyle: {
+            borderColor: '#c4b79c',
+            areaColor: '#f9f3e4',
+            shadowColor: '#cbbba0',
+            shadowBlur: 12
+          },
+          emphasis: {
+            itemStyle: {
+              areaColor: '#e2d9c0'
+            }
+          }
+        },
+        tooltip: {
+          trigger: 'item',
+          backgroundColor: 'rgba(255,255,240,0.95)',
+          borderColor: '#c2a36b',
+          textStyle: {
+            color: '#4a3f2b',
+            fontFamily: '仿宋',
+            fontSize: 14
+          },
+          formatter: function (params) {
+            if (params.seriesType === 'lines') {
+              return `🚶 路线：${params.data.name}`;
+            } else if (params.seriesType === 'scatter') {
+              return `📍 站点：${params.name}`;
+            }
+          }
+        },
+        series: [
+          ...majorLineSeries,
+          ...minorLineSeries,
+          {
+            name: '节点标记',
+            type: 'scatter',
+            coordinateSystem: 'geo',
+            zlevel: 5,
+            data: endpointPoints,
+            label: { show: false },
+            itemStyle: {
+              shadowBlur: 5,
+              shadowColor: 'rgba(0, 0, 0, 0.3)'
+            },
+            emphasis: {
+              label: {
+                show: true,
+                formatter: '{b}',
+                position: 'right',
+                color: '#3e3e3e',
+                fontSize: 14,
+                backgroundColor: 'rgba(255,255,240,0.9)',
+                padding: [2, 5],
+                borderRadius: 3,
+                shadowColor: '#bbb',
+                shadowBlur: 2
+              }
+            }
+          }
+        ]
+      };
+
+      chart.setOption(option);
+
+      // 点击高亮功能
+      let highlightedRoute = null;
+      chart.on('click', function (params) {
+        if (params.seriesType !== 'lines') return;
+        const clickedName = params.data.name;
+        const currentSeries = chart.getOption().series;
+
+        const newSeries = currentSeries.map(s => {
+          if (s.type === 'lines') {
+            const isSelected = s.data[0].name === clickedName;
+            const isHighlighted = highlightedRoute === clickedName;
+
+            return {
+              ...s,
+              lineStyle: {
+                ...s.lineStyle,
+                width: isHighlighted ? s.lineStyle.width / 1.8 : (isSelected ? 8 : s.lineStyle.width / 1.8),
+                opacity: isHighlighted ? 0.5 : (isSelected ? 1 : 0.2)
+              },
+              zlevel: isHighlighted ? 2 : (isSelected ? 10 : 1)
+            };
+          }
+          return s;
+        });
+
+        chart.setOption({ series: newSeries });
+        highlightedRoute = (highlightedRoute === clickedName) ? null : clickedName;
+      });
+    });
+  </script>
+</body>
+</html>
